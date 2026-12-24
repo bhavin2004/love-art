@@ -95,7 +95,7 @@ export function GiftPreviewModal({
         <p className="font-serif-poetic text-center text-base italic text-[#fff6ea]/92 sm:text-lg">
           {effectiveClosing}
         </p>
-        {isSharedRecipient ? (
+        {isSharedRecipient && (
           <button
             type="button"
             onClick={onClose}
@@ -103,8 +103,11 @@ export function GiftPreviewModal({
           >
             Make your own
           </button>
-        ) : (
-          showWatermark && <span className="lv-mark">Made with Giftiee</span>
+        )}
+        {(showWatermark || isSharedRecipient) && (
+          <span className="lv-mark" data-testid="creator-watermark">
+            Made by Bhavin Karangia
+          </span>
         )}
       </div>
     </div>

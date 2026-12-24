@@ -143,7 +143,6 @@ export class LoveAudioEngine {
   private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private loopTimer: number | null = null;
-  private unlockCleanup: (() => void) | null = null;
   private chordIndex = 0;
   private enabled = false;
   private disposed = false;
@@ -169,45 +168,6 @@ export class LoveAudioEngine {
     }
   }
 
-  private clearUnlockListeners(): void {
-    if (this.unlockCleanup) {
-      this.unlockCleanup();
-      this.unlockCleanup = null;
-    }
-  }
-
-  private attachUnlockListeners(): void {
-    if (this.unlockCleanup || this.disposed || typeof window === 'undefined') return;
-    const unlock = () => {
-      if (!this.enabled || this.disposed || !this.ctx || !this.masterGain) {
-        this.clearUnlockListeners();
-        return;
-      }
-      if (this.ctx.state === 'suspended') {
-        void this.ctx
-          .resume()
-          .then(() => {
-            if (!this.enabled || this.disposed || !this.ctx || !this.masterGain) return;
-            if (this.ctx.state === 'running') {
-              const now = this.ctx.currentTime;
-              this.masterGain.gain.cancelScheduledValues(now);
-              this.masterGain.gain.setTargetAtTime(0.75, now, 0.16);
-              this.triggerNextChord();
-              this.clearUnlockListeners();
-            }
-          })
-          .catch(() => undefined);
-      } else {
-        this.clearUnlockListeners();
-      }
-    };
-    const events = ['pointerdown', 'touchstart', 'keydown'] as const;
-    events.forEach((ev) => window.addEventListener(ev, unlock, { passive: true }));
-    this.unlockCleanup = () => {
-      events.forEach((ev) => window.removeEventListener(ev, unlock));
-    };
-  }
-
   public isEnabled(): boolean {
     return this.enabled;
   }
@@ -215,7 +175,6 @@ export class LoveAudioEngine {
   public setEnabled(next: boolean): void {
     this.enabled = next;
     if (!next) {
-      this.clearUnlockListeners();
       if (this.loopTimer !== null) {
         window.clearInterval(this.loopTimer);
         this.loopTimer = null;
@@ -231,9 +190,8 @@ export class LoveAudioEngine {
     if (!this.ensureContext() || !this.ctx || !this.masterGain) return;
 
     if (this.ctx.state === 'suspended') {
-      this.attachUnlockListeners();
       void this.ctx.resume().catch(() => {
-        // Browser blocked initial autoplay; unlock listener will resume on first interaction
+        // Ignore browser autoplay rejection gracefully
       });
     }
 
@@ -242,11 +200,9 @@ export class LoveAudioEngine {
     this.masterGain.gain.setTargetAtTime(0.75, now, 0.18);
 
     if (this.loopTimer === null) {
-      if (this.ctx.state === 'running') {
-        this.triggerNextChord();
-      }
+      this.triggerNextChord();
       this.loopTimer = window.setInterval(() => {
-        if (this.enabled && !this.disposed && this.ctx?.state === 'running') {
+        if (this.enabled && !this.disposed) {
           this.triggerNextChord();
         }
       }, CHORD_DURATION_SEC * 1000);
@@ -271,7 +227,6 @@ export class LoveAudioEngine {
   public dispose(): void {
     this.disposed = true;
     this.enabled = false;
-    this.clearUnlockListeners();
     if (this.loopTimer !== null) {
       window.clearInterval(this.loopTimer);
       this.loopTimer = null;

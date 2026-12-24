@@ -5,7 +5,6 @@ import { CropModal } from './components/CropModal';
 import { GiftPreviewModal } from './components/GiftPreviewModal';
 import { LovePhotoStage, type LovePhotoExportApi } from './components/LovePhotoStage';
 import { ShareModal } from './components/ShareModal';
-import { TechStackModal } from './components/TechStackModal';
 import {
   buildExportFilename,
   buildVideoFilename,
@@ -95,7 +94,7 @@ export default function App() {
   const [pendingCropUrl, setPendingCropUrl] = useState<string | null>(null);
   const [moodId, setMoodId] = useState<MoodId>(loadInitialMood);
   const [themeId, setThemeId] = useState<ThemeId>(loadInitialTheme);
-  const [audioEnabled, setAudioEnabled] = useState(true);
+  const [audioEnabled, setAudioEnabled] = useState(false);
 
   const activeTheme = getThemeById(themeId);
 
@@ -117,7 +116,6 @@ export default function App() {
 
   const [showPreview, setShowPreview] = useState(false);
   const [showShare, setShowShare] = useState(false);
-  const [showTechStack, setShowTechStack] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [exportingMode, setExportingMode] = useState<ExportMode | null>(null);
@@ -451,13 +449,6 @@ export default function App() {
         <nav className="flex items-center gap-5 sm:gap-7" aria-label="Primary navigation">
           <button
             type="button"
-            onClick={() => setShowTechStack(true)}
-            className="font-display shrink-0 cursor-pointer whitespace-nowrap text-sm font-medium text-[#fff6ea]/85 underline decoration-[#fff6ea]/35 decoration-2 underline-offset-4 transition-colors hover:text-[#f3c07f] hover:decoration-[#f3c07f] sm:text-base"
-          >
-            Tech stack
-          </button>
-          <button
-            type="button"
             onClick={() => setShowPreview(true)}
             className="font-display shrink-0 cursor-pointer whitespace-nowrap text-sm font-medium text-[#fff6ea] underline decoration-[#fff6ea]/40 decoration-2 underline-offset-4 transition-colors hover:text-[#f3c07f] hover:decoration-[#f3c07f] sm:text-base"
           >
@@ -739,6 +730,11 @@ export default function App() {
         </div>
       </main>
 
+      <footer className="shrink-0 px-4 pb-4 pt-1 text-center text-xs text-[#fff6ea]/58">
+        Made by{' '}
+        <span className="font-display font-medium text-[#f3c07f]/90">Bhavin Karangia</span>
+      </footer>
+
       {pendingCropUrl && (
         <CropModal
           imageUrl={pendingCropUrl}
@@ -791,8 +787,6 @@ export default function App() {
           }}
         />
       )}
-
-      {showTechStack && <TechStackModal onClose={() => setShowTechStack(false)} />}
 
       {loadingGift && (
         <div className="lv-gift grid place-items-center bg-[#120b09] p-6 text-center">

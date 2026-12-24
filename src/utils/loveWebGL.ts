@@ -963,8 +963,37 @@ export async function renderLovePhotoExport(options: {
     const cam = buildExportCameraState(options.mode, options.liveCam, options.analyzed.spots);
     exporter.draw(cam, 0, getMoodById(options.moodId).shaderIndex, { crispExport: true });
 
+    // Composite subtle creator watermark cleanly in the bottom-right corner
+    const exportCanvas = document.createElement('canvas');
+    exportCanvas.width = offscreen.width;
+    exportCanvas.height = offscreen.height;
+    const ectx = exportCanvas.getContext('2d');
+    let targetCanvas: HTMLCanvasElement = offscreen;
+    if (ectx) {
+      ectx.drawImage(offscreen, 0, 0);
+      const fontSize = Math.max(24, Math.round(Math.min(offscreen.width, offscreen.height) * 0.018));
+      const padX = Math.round(offscreen.width * 0.032);
+      const padY = Math.round(offscreen.height * 0.026);
+      const markColour =
+        options.moodId === 'silver'
+          ? 'rgba(230, 238, 248, 0.72)'
+          : options.moodId === 'rose'
+            ? 'rgba(255, 228, 230, 0.72)'
+            : 'rgba(250, 215, 166, 0.72)';
+      ectx.save();
+      ectx.font = `italic 400 ${fontSize}px ${SERIF_FONT}`;
+      ectx.textAlign = 'right';
+      ectx.textBaseline = 'bottom';
+      ectx.fillStyle = markColour;
+      ectx.shadowColor = 'rgba(18, 11, 9, 0.88)';
+      ectx.shadowBlur = Math.round(fontSize * 0.6);
+      ectx.fillText(CREATOR_WATERMARK, offscreen.width - padX, offscreen.height - padY);
+      ectx.restore();
+      targetCanvas = exportCanvas;
+    }
+
     const blob = await new Promise<Blob | null>((resolve) =>
-      offscreen.toBlob((b) => resolve(b), 'image/png'),
+      targetCanvas.toBlob((b) => resolve(b), 'image/png'),
     );
     if (!blob) {
       throw new Error('Could not encode PNG image.');
@@ -1016,6 +1045,8 @@ function pickSupportedVideoMime(): string | null {
   }
   return null;
 }
+
+const CREATOR_WATERMARK = 'Made by Bhavin Karangia';
 
 function drawCaptionText(
   ctx: CanvasRenderingContext2D,
@@ -1150,6 +1181,17 @@ export async function renderLovePhotoVideo(options: {
         captionColour,
       );
     }
+
+    // Subtle creator watermark along the bottom safe area on every Reel/Portrait frame
+    drawCaptionText(
+      ctx,
+      CREATOR_WATERMARK,
+      target.width,
+      options.aspect === '9:16' ? target.height - 96 : target.height - 54,
+      0.66,
+      options.aspect === '9:16' ? 28 : 24,
+      captionColour,
+    );
   };
 
   // Paint frame 0 before starting MediaRecorder so the first frame is crisp dark espresso + caret
