@@ -1,0 +1,6 @@
+{
+  "name": "Love Photo · Giftiee",
+  "description": "Turn any photo into thousands of glowing “I love you” words in 60 languages, with interactive click-and-hold reveal for mobile and desktop.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
