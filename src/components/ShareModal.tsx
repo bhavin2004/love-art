@@ -1,18 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
+  Clock,
   Copy,
   Download,
   Eye,
   Film,
   Loader2,
   MessageCircle,
+  RefreshCw,
   Share2,
   Square,
   X,
   ZoomIn,
 } from 'lucide-react';
-import { encodeImageGiftUrl } from '../utils/giftUrlCodec';
+import { createShortGiftLink } from '../utils/giftShare';
+import { formatExpiryDate, GIFT_TTL_DAYS } from '../utils/giftShareLogic';
 import { getMoodById, getThemeById, type MoodId, type ThemeId } from '../utils/lovePhrases';
 import {
   EXPORT_TARGETS,
@@ -77,17 +80,54 @@ export function ShareModal({
   onClose,
 }: ShareModalProps) {
   const [shareUrl, setShareUrl] = useState<string | null>(null);
+  const [expiresAt, setExpiresAt] = useState<Date | null>(null);
   const [creating, setCreating] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [exportAspect, setExportAspect] = useState<ExportAspect>('4:5');
   const [videoAspect, setVideoAspect] = useState<VideoAspect>('9:16');
   const [includeAudio, setIncludeAudio] = useState(true);
+  const createdForKeyRef = useRef<string | null>(null);
 
   const mood = getMoodById(moodId);
   const theme = getThemeById(themeId);
   const effectiveClosing = closingWords.trim() || theme.defaultClosingLine;
   const videoSupported = isVideoExportSupported();
+
+  const buildShortLink = useCallback(
+    async (force = false) => {
+      const requestKey = `${isSample}|${moodId}|${themeId}|${effectiveClosing}|${imageSrc.length}|${imageSrc.slice(0, 64)}`;
+      if (!force && createdForKeyRef.current === requestKey) return;
+      createdForKeyRef.current = requestKey;
+
+      setCreating(true);
+      setErrorMsg(null);
+      try {
+        const result = await createShortGiftLink({
+          imageSrc,
+          isSample,
+          closingWords: effectiveClosing,
+          moodId,
+          themeId,
+          baseUrl: window.location.origin + window.location.pathname,
+        });
+        setShareUrl(result.url);
+        setExpiresAt(result.expiresAt);
+      } catch (err) {
+        createdForKeyRef.current = null;
+        setErrorMsg(
+          err instanceof Error ? err.message : 'Could not create short link. Please try again.',
+        );
+      } finally {
+        setCreating(false);
+      }
+    },
+    [imageSrc, isSample, effectiveClosing, moodId, themeId],
+  );
+
+  useEffect(() => {
+    void buildShortLink();
+  }, [buildShortLink]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -97,40 +137,17 @@ export function ShareModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose, recordingVideo]);
 
-  // Pack the photo, closing line, colour mood, and phrase theme directly inside #g=...
-  // so anyone with the link can open it without any database or server storage.
+  // Lock background scroll while share dialog is open (prevents mobile sideways shift)
   useEffect(() => {
-    let cancelled = false;
-
-    const buildLink = async () => {
-      setCreating(true);
-      setErrorMsg(null);
-      try {
-        const result = await encodeImageGiftUrl({
-          imageSrc,
-          isSample,
-          closingWords: effectiveClosing,
-          moodId,
-          themeId,
-          baseUrl: window.location.origin + window.location.pathname,
-        });
-        if (!cancelled) {
-          setShareUrl(result.url);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setErrorMsg(err instanceof Error ? err.message : 'Could not build share link.');
-        }
-      } finally {
-        if (!cancelled) setCreating(false);
-      }
-    };
-
-    void buildLink();
+    const prevOverflow = document.body.style.overflow;
+    const prevOverflowX = document.documentElement.style.overflowX;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflowX = 'hidden';
     return () => {
-      cancelled = true;
+      document.body.style.overflow = prevOverflow;
+      document.documentElement.style.overflowX = prevOverflowX;
     };
-  }, [imageSrc, isSample, effectiveClosing, moodId, themeId]);
+  }, []);
 
   const handleCopy = async () => {
     if (!shareUrl) return;
@@ -170,24 +187,6 @@ export function ShareModal({
     void handleCopy();
   };
 
-  // Lock background scroll while share dialog is open (prevents mobile sideways shift)
-  useEffect(() => {
-    const prevOverflow = document.body.style.overflow;
-    const prevOverflowX = document.documentElement.style.overflowX;
-    document.body.style.overflow = 'hidden';
-    document.documentElement.style.overflowX = 'hidden';
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      document.documentElement.style.overflowX = prevOverflowX;
-    };
-  }, []);
-
-  const displayPreview = shareUrl
-    ? shareUrl.length > 52
-      ? `${shareUrl.slice(0, 40)}…${shareUrl.slice(-8)}`
-      : shareUrl
-    : '';
-
   const targetDims = EXPORT_TARGETS[exportAspect];
   const videoDims = VIDEO_TARGETS[videoAspect];
   const isExporting = exportingMode !== null;
@@ -195,51 +194,81 @@ export function ShareModal({
 
   return (
     <div className="lv-over" role="dialog" aria-modal="true" aria-labelledby="share-title">
-      <div className="lv-card lv-animate-in relative text-center">
+      <div className="lv-card lv-animate-in relative !p-5 text-center">
         <button
           type="button"
           onClick={onClose}
           disabled={recordingVideo}
           aria-label="Close share dialog"
-          className="absolute right-4 top-4 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#fff6ea]/70 transition-colors hover:bg-white/10 hover:text-[#fff6ea] disabled:opacity-40"
+          className="absolute right-3.5 top-3.5 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#fff6ea]/70 transition-colors hover:bg-white/10 hover:text-[#fff6ea] disabled:opacity-40"
         >
           <X className="h-4 w-4" />
         </button>
 
         <h2 id="share-title" className="font-display text-2xl font-semibold text-[#fff6ea]">
-          {creating ? 'Packing your link…' : shareUrl ? 'Your link is ready' : 'Share your photo'}
+          {creating
+            ? 'Creating short link…'
+            : shareUrl
+              ? 'Your short link is ready'
+              : 'Share your photo'}
         </h2>
-        <p className="mt-1.5 text-sm leading-relaxed text-[#fff6ea]/75">
-          Everything is stored inside this link — anyone opening it sees “{theme.heroText}” in {mood.label.toLowerCase()}.
+        <p className="mt-1 text-sm leading-snug text-[#fff6ea]/75 [text-wrap:balance]">
+          {shareUrl
+            ? `Saved in high quality in ${mood.label.toLowerCase()} — ready to share anywhere.`
+            : `Short link for “${theme.heroText}” in ${mood.label.toLowerCase()}, active for ${GIFT_TTL_DAYS} days.`}
         </p>
 
         {creating && (
-          <div className="mt-4 flex items-center justify-center gap-2 text-sm text-[#f3c07f]">
+          <div className="mt-3.5 flex items-center justify-center gap-2 text-sm text-[#f3c07f]">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            <span>Compressing photo into link…</span>
+            <span>Saving high-quality photo…</span>
           </div>
         )}
 
         {errorMsg && (
-          <p className="mt-3 text-sm text-[#f3c07f]" role="alert">
-            {errorMsg}
-          </p>
+          <div className="mt-3 space-y-2" role="alert">
+            <p className="text-sm text-[#f3c07f]">{errorMsg}</p>
+            {!creating && (
+              <button
+                type="button"
+                className="lv-link mx-auto text-xs"
+                onClick={() => {
+                  void buildShortLink(true);
+                }}
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                Try again
+              </button>
+            )}
+          </div>
         )}
 
         {shareUrl && (
-          <button
-            type="button"
-            onClick={handleCopy}
-            title="Click to copy full share link"
-            data-testid="share-link-url"
-            data-share-url={shareUrl}
-            className="mt-4 block w-full min-w-0 max-w-full cursor-pointer overflow-hidden rounded-xl bg-[#120b09]/80 px-3 py-2.5 text-left font-mono text-xs text-[#fff6ea]/80 transition-colors hover:bg-[#120b09]"
-          >
-            <span className="block w-full min-w-0 truncate">{displayPreview}</span>
-          </button>
+          <div className="mt-3 space-y-1.5">
+            <button
+              type="button"
+              onClick={handleCopy}
+              title="Click to copy short share link"
+              data-testid="share-link-url"
+              data-share-url={shareUrl}
+              className="block w-full min-w-0 max-w-full cursor-pointer overflow-hidden rounded-xl bg-[#120b09]/80 px-3 py-2.5 text-left font-mono text-xs text-[#fff6ea]/90 transition-colors hover:bg-[#120b09]"
+            >
+              <span className="block w-full min-w-0 truncate">{shareUrl}</span>
+            </button>
+
+            {expiresAt && (
+              <p
+                className="flex items-center justify-center gap-1.5 text-xs text-[#fff6ea]/60"
+                data-testid="share-expiry-label"
+              >
+                <Clock className="h-3.5 w-3.5 text-[#f3c07f]/80" aria-hidden="true" />
+                Active for {GIFT_TTL_DAYS} days · expires {formatExpiryDate(expiresAt)}
+              </p>
+            )}
+          </div>
         )}
 
-        <div className="mt-4 grid gap-2">
+        <div className="mt-3 grid gap-2">
           <button
             type="button"
             className="lv-btn w-full"
@@ -273,7 +302,7 @@ export function ShareModal({
         </div>
 
         {/* Save reveal video (9:16 Reel or 4:5 Portrait) */}
-        <div className="mt-4 border-t border-[#ffecd6]/10 pt-3.5 text-left">
+        <div className="mt-3 border-t border-[#ffecd6]/10 pt-3 text-left">
           <div className="flex items-baseline justify-between gap-2">
             <span className="lv-label text-sm">Save reveal video</span>
             <span
@@ -373,7 +402,7 @@ export function ShareModal({
         </div>
 
         {/* High-resolution 4K PNG download section */}
-        <div className="mt-4 border-t border-[#ffecd6]/10 pt-3.5 text-left">
+        <div className="mt-3 border-t border-[#ffecd6]/10 pt-3 text-left">
           <div className="flex items-baseline justify-between gap-2">
             <span className="lv-label text-sm">Save 4K PNG</span>
             <span
@@ -440,7 +469,7 @@ export function ShareModal({
           </div>
         </div>
 
-        <div className="mt-4 grid gap-2 border-t border-[#ffecd6]/10 pt-3.5">
+        <div className="mt-3 grid gap-2 border-t border-[#ffecd6]/10 pt-3">
           <button
             type="button"
             className="lv-btn lv-btn-soft w-full text-sm"

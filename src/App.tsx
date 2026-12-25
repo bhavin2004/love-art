@@ -5,6 +5,7 @@ import { CropModal } from './components/CropModal';
 import { GiftPreviewModal } from './components/GiftPreviewModal';
 import { LovePhotoStage, type LovePhotoExportApi } from './components/LovePhotoStage';
 import { ShareModal } from './components/ShareModal';
+import { loadShortGiftById } from './utils/giftShare';
 import {
   buildExportFilename,
   buildVideoFilename,
@@ -21,7 +22,6 @@ import {
   type MoodId,
   type ThemeId,
 } from './utils/lovePhrases';
-import { decodeGiftPayload, extractGiftTokenFromHash } from './utils/giftUrlCodec';
 
 const SAMPLE_PORTRAIT_URL = '/src/assets/images/sample_couple_portrait_1798094892727.jpg';
 const STORAGE_KEY_LINE = 'giftiee_love_photo_closing_line';
@@ -62,17 +62,15 @@ function getInitialQueryParams(): {
   autostart: boolean;
   line: string | null;
   giftId: string | null;
-  hashGiftToken: string | null;
 } {
   if (typeof window === 'undefined') {
-    return { autostart: false, line: null, giftId: null, hashGiftToken: null };
+    return { autostart: false, line: null, giftId: null };
   }
   const params = new URLSearchParams(window.location.search);
   return {
     autostart: params.get('autostart') === '1',
     line: params.get('line'),
     giftId: params.get('gift'),
-    hashGiftToken: extractGiftTokenFromHash(window.location.hash),
   };
 }
 
@@ -123,92 +121,36 @@ export default function App() {
   const [videoProgress, setVideoProgress] = useState(0);
   const [videoError, setVideoError] = useState<string | null>(null);
 
-  // Recipient view state when opened via a self-contained #g=... URL or legacy ?gift=<id>
-  const [sharedGift, setSharedGift] = useState<SharedGiftState | null>(() => {
-    const token = initialQuery.current.hashGiftToken;
-    if (!token) return null;
-    try {
-      const decoded = decodeGiftPayload(token);
-      return {
-        imageDataUrl:
-          decoded.isSample || !decoded.imageDataUrl ? SAMPLE_PORTRAIT_URL : decoded.imageDataUrl,
-        closingWords: decoded.closingWords,
-        moodId: decoded.moodId,
-        themeId: decoded.themeId,
-      };
-    } catch {
-      return null;
-    }
-  });
-  const [loadingGift, setLoadingGift] = useState(
-    Boolean(!initialQuery.current.hashGiftToken && initialQuery.current.giftId),
-  );
-  const [giftError, setGiftError] = useState<string | null>(() => {
-    const token = initialQuery.current.hashGiftToken;
-    if (!token) return null;
-    try {
-      decodeGiftPayload(token);
-      return null;
-    } catch (err) {
-      return err instanceof Error ? err.message : 'This share link is invalid.';
-    }
-  });
+  // Recipient view state when opened via a short ?gift=<id> link
+  const [sharedGift, setSharedGift] = useState<SharedGiftState | null>(null);
+  const [loadingGift, setLoadingGift] = useState(Boolean(initialQuery.current.giftId));
+  const [giftError, setGiftError] = useState<string | null>(null);
 
-  // React to #g=... hash changes so pasting another shared link in the same tab opens immediately
+  // Load shared short link directly from Firestore (no sign-in required for recipients)
   useEffect(() => {
-    const onHashChange = () => {
-      const token = extractGiftTokenFromHash(window.location.hash);
-      if (!token) return;
-      try {
-        const decoded = decodeGiftPayload(token);
-        setGiftError(null);
-        setLoadingGift(false);
-        setSharedGift({
-          imageDataUrl:
-            decoded.isSample || !decoded.imageDataUrl ? SAMPLE_PORTRAIT_URL : decoded.imageDataUrl,
-          closingWords: decoded.closingWords,
-          moodId: decoded.moodId,
-          themeId: decoded.themeId,
-        });
-      } catch (err) {
-        setSharedGift(null);
-        setLoadingGift(false);
-        setGiftError(err instanceof Error ? err.message : 'This share link is invalid.');
-      }
-    };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
-
-  // Legacy fallback for older ?gift=<id> server-stored links
-  useEffect(() => {
-    if (initialQuery.current.hashGiftToken) return;
     const id = initialQuery.current.giftId;
     if (!id) return;
     let cancelled = false;
     setLoadingGift(true);
     setGiftError(null);
 
-    fetch(`/api/gifts/${encodeURIComponent(id)}`)
-      .then(async (res) => {
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || typeof data.imageDataUrl !== 'string') {
-          throw new Error(data.error || 'This gift link was not found.');
-        }
+    loadShortGiftById(id)
+      .then((gift) => {
         if (cancelled) return;
         setSharedGift({
-          imageDataUrl: data.imageDataUrl,
-          closingWords:
-            typeof data.closingWords === 'string'
-              ? data.closingWords
-              : getThemeById('love').defaultClosingLine,
-          moodId: data.colourMode === false ? 'gold' : 'colour',
-          themeId: 'love',
+          imageDataUrl: gift.isSample || !gift.imageDataUrl ? SAMPLE_PORTRAIT_URL : gift.imageDataUrl,
+          closingWords: gift.closingWords,
+          moodId: gift.moodId,
+          themeId: gift.themeId,
         });
       })
       .catch((err) => {
         if (!cancelled) {
-          setGiftError(err instanceof Error ? err.message : 'Could not open this gift link.');
+          setGiftError(
+            err instanceof Error
+              ? err.message
+              : 'This gift link has expired or is no longer available.',
+          );
         }
       })
       .finally(() => {

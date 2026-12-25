@@ -1,0 +1,62 @@
+{
+  "entities": {
+    "Gift": {
+      "title": "Gift",
+      "description": "A short-link Love Photo gift with compressed high-quality portrait data, closing line, colour mood, phrase theme, and 30-day automatic expiration. Contains no user accounts, email, or personal PII.",
+      "type": "object",
+      "properties": {
+        "isSample": {
+          "type": "boolean",
+          "description": "True when the gift uses the built-in sample portrait (imageDataUrl is empty)."
+        },
+        "imageDataUrl": {
+          "type": "string",
+          "description": "WebP, JPEG, or PNG data URL for the portrait photo (empty string when isSample is true).",
+          "maxLength": 700000,
+          "pattern": "^(|data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+)$"
+        },
+        "closingWords": {
+          "type": "string",
+          "description": "Poetic closing line shown at the end of the reveal animation.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "moodId": {
+          "type": "string",
+          "description": "Active colour mood identifier for the WebGL shader.",
+          "enum": ["colour", "gold", "rose", "silver"]
+        },
+        "themeId": {
+          "type": "string",
+          "description": "Active multilingual phrase theme identifier.",
+          "enum": ["love", "thank", "miss", "birthday", "bestfriend"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp (Firestore serverTimestamp)."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Automatic expiration timestamp strictly 30 days after createdAt."
+        }
+      },
+      "required": [
+        "isSample",
+        "imageDataUrl",
+        "closingWords",
+        "moodId",
+        "themeId",
+        "createdAt",
+        "expiresAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/gifts/{giftId}": {
+      "schema": { "$ref": "#/entities/Gift" },
+      "description": "Immutable short-link gift documents keyed by random 12-character base64url IDs. No sign-in required for creation or unexpired single-document viewing; list, update, and delete are forbidden."
+    }
+  }
+}

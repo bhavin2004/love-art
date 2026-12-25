@@ -1,0 +1,88 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidGiftId(id) {
+      return id is string &&
+        id.size() >= 8 &&
+        id.size() <= 24 &&
+        id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidImageField(isSample, imageDataUrl) {
+      return imageDataUrl is string && (
+        (isSample == true && imageDataUrl.size() == 0) ||
+        (
+          isSample == false &&
+          imageDataUrl.size() >= 24 &&
+          imageDataUrl.size() <= 700000 &&
+          imageDataUrl.matches('^data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$')
+        )
+      );
+    }
+
+    function isValidGift(data) {
+      return data.keys().hasAll([
+          'isSample',
+          'imageDataUrl',
+          'closingWords',
+          'moodId',
+          'themeId',
+          'createdAt',
+          'expiresAt'
+        ]) &&
+        data.keys().hasOnly([
+          'isSample',
+          'imageDataUrl',
+          'closingWords',
+          'moodId',
+          'themeId',
+          'createdAt',
+          'expiresAt'
+        ]) &&
+        data.isSample is bool &&
+        isValidImageField(data.isSample, data.imageDataUrl) &&
+        data.closingWords is string &&
+        data.closingWords.size() >= 1 &&
+        data.closingWords.size() <= 80 &&
+        data.moodId is string &&
+        data.moodId in ['colour', 'gold', 'rose', 'silver'] &&
+        data.themeId is string &&
+        data.themeId in ['love', 'thank', 'miss', 'birthday', 'bestfriend'] &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time &&
+        data.expiresAt is timestamp &&
+        data.expiresAt > request.time + duration.value(29, 'd') + duration.value(23, 'h') &&
+        data.expiresAt <= request.time + duration.value(30, 'd') + duration.value(1, 'h');
+    }
+
+    // Short-link gifts: no sign-in required for creation or unexpired single-doc viewing.
+    // Strictly schema-validated, immutable, unlisted, and auto-expired after 30 days.
+    match /gifts/{giftId} {
+      allow get: if isValidGiftId(giftId) && (
+        resource == null ||
+        (existing().expiresAt is timestamp && existing().expiresAt > request.time)
+      );
+
+      allow list: if false;
+
+      allow create: if isValidGiftId(giftId) &&
+        isValidGift(incoming());
+
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}
